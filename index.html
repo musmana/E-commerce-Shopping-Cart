@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-commerce Shopping Cart</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div class="container mx-auto px-4 py-8">
+        <header class="text-center mb-12">
+            <h1 class="text-4xl font-bold text-indigo-700 mb-2">ShopEasy</h1>
+            <p class="text-gray-600">Your one-stop shop for everything</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-8">
+            <!-- Product Grid -->
+            <div class="lg:w-3/4">
+                <h2 class="text-2xl font-bold mb-6 text-gray-800">Our Products</h2>
+                <div id="productGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <!-- Products will be rendered here -->
+                </div>
+            </div>
+
+            <!-- Cart Sidebar -->
+            <div class="lg:w-1/4">
+                <div class="bg-white rounded-lg shadow-lg p-6 sticky top-4">
+                    <h2 class="text-2xl font-bold mb-6 text-gray-800 flex items-center">
+                        <i class="fas fa-shopping-cart mr-2 text-indigo-600"></i> Your Cart
+                    </h2>
+                    <div id="cartItems" class="mb-6 max-h-96 overflow-y-auto">
+                        <!-- Cart items will be rendered here -->
+                        <p id="emptyCartMessage" class="text-gray-500 text-center py-4">Your cart is empty</p>
+                    </div>
+                    
+                    <!-- Promo Code Section -->
+                    <div class="mb-6">
+                        <label for="promoCode" class="block text-sm font-medium text-gray-700 mb-2">Promo Code</label>
+                        <div class="flex">
+                            <input type="text" id="promoCode" placeholder="Enter code" class="flex-1 border border-gray-300 rounded-l-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                            <button id="applyPromo" class="bg-indigo-600 text-white px-4 py-2 rounded-r-md hover:bg-indigo-700 transition duration-200">Apply</button>
+                        </div>
+                        <p id="promoMessage" class="text-sm mt-2"></p>
+                    </div>
+                    
+                    <!-- Cart Summary -->
+                    <div class="border-t border-gray-200 pt-4">
+                        <div class="flex justify-between mb-2">
+                            <span class="text-gray-600">Subtotal:</span>
+                            <span id="subtotal" class="font-medium">$0.00</span>
+                        </div>
+                        <div class="flex justify-between mb-2">
+                            <span class="text-gray-600">Discount:</span>
+                            <span id="discount" class="font-medium text-green-600">$0.00</span>
+                        </div>
+                        <div class="flex justify-between mb-4 text-lg font-bold">
+                            <span>Total:</span>
+                            <span id="total" class="text-indigo-700">$0.00</span>
+                        </div>
+                        <button id="checkoutBtn" class="w-full bg-indigo-600 text-white py-3 rounded-md font-medium hover:bg-indigo-700 transition duration-200 disabled:bg-gray-400 disabled:cursor-not-allowed" disabled>
+                            Proceed to Checkout
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-4 right-4 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg transform translate-y-full transition-transform duration-300">
+        <div class="flex items-center">
+            <i class="fas fa-check-circle mr-2 text-green-400"></i>
+            <span id="toastMessage">Product added to cart!</span>
+        </div>
+    </div>
+
+    <script>
+        // Product Class
+        class Product {
+            constructor(id, name, price, stock, image) {
+                this.id = id;
+                this.name = name;
+                this.price = price;
+                this.stock = stock;
+                this.image = image;
+            }
+        }
+
+        // CartItem Class
+        class CartItem {
+            constructor(product, quantity) {
+                this.product = product;
+                this.quantity = quantity;
+            }
+
+            getTotalPrice() {
+                return this.product.price * this.quantity;
+            }
+        }
+
+        // Cart Class
+        class Cart {
+            constructor() {
+                this.items = [];
+                this.discount = 0;
+                this.discountCode = null;
+                this.loadFromLocalStorage();
+            }
+
+            addItem(product, quantity = 1) {
+                const existingItem = this.items.find(item => item.product.id === product.id);
+                
+                if (existingItem) {
+                    if (existingItem.quantity + quantity > product.stock) {
+                        throw new Error(`Only ${product.stock} items available in stock`);
+                    }
+                    existingItem.quantity += quantity;
+                } else {
+                    if (quantity > product.stock) {
+                        throw new Error(`Only ${product.stock} items available in stock`);
+                    }
+                    this.items.push(new CartItem(product, quantity));
+                }
+                
+                this.saveToLocalStorage();
+                this.updateCartUI();
+            }
+
+            removeItem(productId) {
+                this.items = this.items.filter(item => item.product.id !== productId);
+                this.saveToLocalStorage();
+                this.updateCartUI();
+            }
+
+            updateQuantity(productId, quantity) {
+                if (quantity <= 0) {
+                    this.removeItem(productId);
+                    return;
+                }
+
+                const item = this.items.find(item => item.product.id === productId);
+                if (item) {
+                    if (quantity > item.product.stock) {
+                        throw new Error(`Only ${item.product.stock} items available in stock`);
+                    }
+                    item.quantity = quantity;
+                }
+                
+                this.saveToLocalStorage();
+                this.updateCartUI();
+            }
+
+            clearCart() {
+                this.items = [];
+                this.discount = 0;
+                this.discountCode = null;
+                this.saveToLocalStorage();
+                this.updateCartUI();
+            }
+
+            applyPromoCode(code) {
+                // In a real app, this would check against a database
+                const promoCodes = {
+                    'SAVE10': 0.1,
+                    'SAVE20': 0.2,
+                    'WELCOME15': 0.15
+                };
+
+                if (promoCodes[code]) {
+                    this.discount = promoCodes[code];
+                    this.discountCode = code;
+                    sessionStorage.setItem('promoCode', code);
+                    return true;
+                } else {
+                    this.discount = 0;
+                    this.discountCode = null;
+                    sessionStorage.removeItem('promoCode');
+                    return false;
+                }
+            }
+
+            getSubtotal() {
+                return this.items.reduce((total, item) => total + item.getTotalPrice(), 0);
+            }
+
+            getDiscountAmount() {
+                return this.getSubtotal() * this.discount;
+            }
+
+            getTotal() {
+                return this.getSubtotal() - this.getDiscountAmount();
+            }
+
+            saveToLocalStorage() {
+                localStorage.setItem('cart', JSON.stringify({
+                    items: this.items.map(item => ({
+                        product: {
+                            id: item.product.id,
+                            name: item.product.name,
+                            price: item.product.price,
+                            stock: item.product.stock,
+                            image: item.product.image
+                        },
+                        quantity: item.quantity
+                    })),
+                    discountCode: this.discountCode
+                }));
+            }
+
+            loadFromLocalStorage() {
+                const cartData = localStorage.getItem('cart');
+                if (cartData) {
+                    const parsedData = JSON.parse(cartData);
+                    this.items = parsedData.items.map(itemData => 
+                        new CartItem(
+                            new Product(
+                                itemData.product.id,
+                                itemData.product.name,
+                                itemData.product.price,
+                                itemData.product.stock,
+                                itemData.product.image
+                            ),
+                            itemData.quantity
+                        )
+                    );
+                    
+                    // Apply saved promo code if exists
+                    const savedPromoCode = sessionStorage.getItem('promoCode');
+                    if (savedPromoCode) {
+                        this.applyPromoCode(savedPromoCode);
+                    } else if (parsedData.discountCode) {
+                        this.applyPromoCode(parsedData.discountCode);
+                    }
+                }
+            }
+
+            updateCartUI() {
+                const cartItemsContainer = document.getElementById('cartItems');
+                const emptyCartMessage = document.getElementById('emptyCartMessage');
+                const subtotalElement = document.getElementById('subtotal');
+                const discountElement = document.getElementById('discount');
+                const totalElement = document.getElementById('total');
+                const checkoutBtn = document.getElementById('checkoutBtn');
+
+                // Clear cart items container
+                cartItemsContainer.innerHTML = '';
+
+                if (this.items.length === 0) {
+                    cartItemsContainer.appendChild(emptyCartMessage);
+                    checkoutBtn.disabled = true;
+                } else {
+                    emptyCartMessage.remove();
+                    checkoutBtn.disabled = false;
+
+                    this.items.forEach(item => {
+                        const cartItemElement = document.createElement('div');
+                        cartItemElement.className = 'flex items-center justify-between py-3 border-b border-gray-200';
+                        cartItemElement.innerHTML = `
+                            <div class="flex items-center">
+                                <img src="${item.product.image}" alt="${item.product.name}" class="w-12 h-12 object-cover rounded-md mr-3">
+                                <div>
+                                    <h3 class="font-medium text-gray-800">${item.product.name}</h3>
+                                    <p class="text-sm text-gray-600">$${item.product.price.toFixed(2)}</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center">
+                                <button class="decrease-quantity text-gray-500 hover:text-indigo-600 p-1" data-id="${item.product.id}">
+                                    <i class="fas fa-minus"></i>
+                                </button>
+                                <input type="number" min="1" max="${item.product.stock}" value="${item.quantity}" 
+                                    class="quantity-input w-12 text-center border border-gray-300 rounded mx-2 py-1" 
+                                    data-id="${item.product.id}">
+                                <button class="increase-quantity text-gray-500 hover:text-indigo-600 p-1" data-id="${item.product.id}">
+                                    <i class="fas fa-plus"></i>
+                                </button>
+                                <button class="remove-item text-red-500 hover:text-red-700 ml-4 p-1" data-id="${item.product.id}">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
+                        `;
+                        cartItemsContainer.appendChild(cartItemElement);
+                    });
+                }
+
+                // Update totals
+                const subtotal = this.getSubtotal();
+                const discountAmount = this.getDiscountAmount();
+                const total = this.getTotal();
+
+                subtotalElement.textContent = `$${subtotal.toFixed(2)}`;
+                discountElement.textContent = `-$${discountAmount.toFixed(2)}`;
+                totalElement.textContent = `$${total.toFixed(2)}`;
+
+                // Add event listeners to the new elements
+                this.attachCartEventListeners();
+            }
+
+            attachCartEventListeners() {
+                // Quantity decrease buttons
+                document.querySelectorAll('.decrease-quantity').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const productId = e.currentTarget.getAttribute('data-id');
+                        const item = this.items.find(item => item.product.id === productId);
+                        if (item) {
+                            try {
+                                this.updateQuantity(productId, item.quantity - 1);
+                                this.showToast('Quantity updated');
+                            } catch (error) {
+                                this.showToast(error.message, true);
+                            }
+                        }
+                    });
+                });
+
+                // Quantity increase buttons
+                document.querySelectorAll('.increase-quantity').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const productId = e.currentTarget.getAttribute('data-id');
+                        const item = this.items.find(item => item.product.id === productId);
+                        if (item) {
+                            try {
+                                this.updateQuantity(productId, item.quantity + 1);
+                                this.showToast('Quantity updated');
+                            } catch (error) {
+                                this.showToast(error.message, true);
+                            }
+                        }
+                    });
+                });
+
+                // Quantity input fields
+                document.querySelectorAll('.quantity-input').forEach(input => {
+                    input.addEventListener('change', (e) => {
+                        const productId = e.target.getAttribute('data-id');
+                        const quantity = parseInt(e.target.value);
+                        
+                        if (isNaN(quantity) || quantity < 1) {
+                            e.target.value = 1;
+                            return;
+                        }
+
+                        try {
+                            this.updateQuantity(productId, quantity);
+                            this.showToast('Quantity updated');
+                        } catch (error) {
+                            this.showToast(error.message, true);
+                            // Reset to previous valid value
+                            const item = this.items.find(item => item.product.id === productId);
+                            if (item) {
+                                e.target.value = item.quantity;
+                            }
+                        }
+                    });
+                });
+
+                // Remove item buttons
+                document.querySelectorAll('.remove-item').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const productId = e.currentTarget.getAttribute('data-id');
+                        this.removeItem(productId);
+                        this.showToast('Item removed from cart');
+                    });
+                });
+            }
+
+            showToast(message, isError = false) {
+                const toast = document.getElementById('toast');
+                const toastMessage = document.getElementById('toastMessage');
+                
+                toastMessage.textContent = message;
+                
+                if (isError) {
+                    toast.classList.remove('bg-gray-800');
+                    toast.classList.add('bg-red-600');
+                } else {
+                    toast.classList.remove('bg-red-600');
+                    toast.classList.add('bg-gray-800');
+                }
+                
+                toast.classList.remove('translate-y-full');
+                
+                setTimeout(() => {
+                    toast.classList.add('translate-y-full');
+                }, 3000);
+            }
+        }
+
+        // Product Catalog
+        const productCatalog = [
+            new Product(1, "Wireless Headphones", 99.99, 10, "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80"),
+            new Product(2, "Smartphone", 699.99, 5, "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80"),
+            new Product(3, "Laptop", 1299.99, 3, "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80"),
+            new Product(4, "Smart Watch", 249.99, 8, "https://images.unsplash.com/photo-1523275335684-37898b6baf30?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80"),
+            new Product(5, "Tablet", 499.99, 6, "https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80"),
+            new Product(6, "Gaming Console", 399.99, 4, "https://images.unsplash.com/photo-1606144042614-b2417e99c4e3?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80")
+        ];
+
+        // Initialize cart
+        const cart = new Cart();
+
+        // Render product grid
+        function renderProductGrid() {
+            const productGrid = document.getElementById('productGrid');
+            
+            productCatalog.forEach(product => {
+                const productCard = document.createElement('div');
+                productCard.className = 'bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition duration-300';
+                productCard.innerHTML = `
+                    <img src="${product.image}" alt="${product.name}" class="w-full h-48 object-cover">
+                    <div class="p-4">
+                        <h3 class="font-bold text-lg mb-2 text-gray-800">${product.name}</h3>
+                        <p class="text-gray-600 mb-4">$${product.price.toFixed(2)}</p>
+                        <div class="flex justify-between items-center">
+                            <span class="text-sm ${product.stock > 0 ? 'text-green-600' : 'text-red-600'}">
+                                ${product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}
+                            </span>
+                            <button class="add-to-cart bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 transition duration-200 ${product.stock === 0 ? 'opacity-50 cursor-not-allowed' : ''}" 
+                                data-id="${product.id}" ${product.stock === 0 ? 'disabled' : ''}>
+                                <i class="fas fa-cart-plus mr-2"></i>Add to Cart
+                            </button>
+                        </div>
+                    </div>
+                `;
+                productGrid.appendChild(productCard);
+            });
+
+            // Add event listeners to "Add to Cart" buttons
+            document.querySelectorAll('.add-to-cart').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const productId = e.currentTarget.getAttribute('data-id');
+                    const product = productCatalog.find(p => p.id === parseInt(productId));
+                    
+                    if (product) {
+                        try {
+                            cart.addItem(product, 1);
+                            cart.showToast(`${product.name} added to cart`);
+                        } catch (error) {
+                            cart.showToast(error.message, true);
+                        }
+                    }
+                });
+            });
+        }
+
+        // Apply promo code
+        document.getElementById('applyPromo').addEventListener('click', () => {
+            const promoCodeInput = document.getElementById('promoCode');
+            const promoMessage = document.getElementById('promoMessage');
+            const code = promoCodeInput.value.trim().toUpperCase();
+            
+            if (code) {
+                if (cart.applyPromoCode(code)) {
+                    promoMessage.textContent = `Promo code "${code}" applied successfully!`;
+                    promoMessage.className = 'text-sm mt-2 text-green-600';
+                    cart.updateCartUI();
+                } else {
+                    promoMessage.textContent = 'Invalid promo code';
+                    promoMessage.className = 'text-sm mt-2 text-red-600';
+                }
+            } else {
+                promoMessage.textContent = 'Please enter a promo code';
+                promoMessage.className = 'text-sm mt-2 text-red-600';
+            }
+        });
+
+        // Checkout button
+        document.getElementById('checkoutBtn').addEventListener('click', () => {
+            alert('Thank you for your purchase! Your order has been placed.');
+            cart.clearCart();
+        });
+
+        // Initialize the app
+        document.addEventListener('DOMContentLoaded', () => {
+            renderProductGrid();
+            cart.updateCartUI();
+        });
+    </script>
+</body>
+</html>
